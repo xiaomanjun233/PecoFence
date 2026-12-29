@@ -4105,6 +4105,11 @@ impl AppState {
         });
     }
 
+    /// Per-fence custom Acrylic blur sigma in DIPs (None = theme default).
+    pub fn set_blur(&mut self, id: FenceId, blur: Option<f32>) {
+        self.edit_appearance(id, |a| a.blur = blur);
+    }
+
     /// Per-fence colour wash / title colour / title size (None fields = theme defaults).
     pub fn set_style(
         &mut self,

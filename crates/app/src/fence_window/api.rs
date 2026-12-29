@@ -414,6 +414,7 @@ impl FenceWindow {
             once: std::cell::Cell::new(None),
             backdrop_override: None,
             opacity: 1.0,
+            blur_override: None,
             desktop: None,
             desktop_slots: Vec::new(),
             desktop_slots_moved: false,
@@ -3471,6 +3472,9 @@ impl FenceWindow {
     pub fn set_appearance(&self, backdrop: Option<BackdropMode>, opacity: f32) {
         self.with_view(|v| {
             if v.backdrop_override != backdrop || (v.opacity - opacity).abs() > f32::EPSILON {
+                let backdrop_changed = v.backdrop_override != backdrop;
+                let clear_changed = (v.opacity <= 0.0) != (opacity <= 0.0);
+                let old_look = v.material_foreground().label_look();
                 v.backdrop_override = backdrop;
                 v.opacity = opacity;
                 // The text colour is picked afresh for the new plate. The choice it keeps
@@ -3478,13 +3482,29 @@ impl FenceWindow {
                 // over a change of 不透明度, a note in dark mode kept the white text of
                 // 更厚实 on the light plate of 默认 or 全透明.
                 v.forget_text_choice("opacity");
-                apply_system_backdrop(
-                    v.hwnd,
-                    v.backdrop_mode(),
-                    matches!(v.theme.mode, pecofence_render::ThemeMode::Dark),
-                );
-                v.invalidate_backdrop();
-                let _ = v.redraw();
+                if backdrop_changed {
+                    apply_system_backdrop(
+                        v.hwnd,
+                        v.backdrop_mode(),
+                        matches!(v.theme.mode, pecofence_render::ThemeMode::Dark),
+                    );
+                    v.invalidate_backdrop();
+                    let _ = v.redraw();
+                } else if clear_changed || old_look != v.material_foreground().label_look() {
+                    let _ = v.redraw();
+                } else {
+                    let _ = v.redraw_chrome_only();
+                }
+            }
+        });
+    }
+
+    /// Per-fence custom Acrylic blur sigma in DIPs (None = theme default).
+    pub fn set_blur(&self, blur: Option<f32>) {
+        self.with_view(|v| {
+            if v.blur_override != blur {
+                v.blur_override = blur;
+                let _ = v.redraw_chrome_only();
             }
         });
     }

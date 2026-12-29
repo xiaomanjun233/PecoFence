@@ -1510,19 +1510,17 @@ fn draw_plate(
                 wide,
                 (rect[3] - folded).max(1),
             ];
-            let alpha = if style.dock.is_some() {
-                1.0
-            } else {
-                glass_alpha(opacity)
-            };
+            // Decouple opacity from blur: keep the live wallpaper 100% blurred and scale only
+            // the WinUI 3 luminosity/tint veil across 0..=1 (values > 1 layer `opacity_veil`).
+            let tint = crate::backdrop::scale_acrylic_tint(theme.acrylic_tint(), opacity);
             let result = material.borrow_mut().draw_acrylic(
                 session,
                 &mut bitmaps.glass_wallpaper,
                 lens,
                 Vector2::new(out as f32, inset as f32),
-                theme.acrylic_tint(),
+                tint,
                 &live,
-                alpha * plate_a,
+                plate_a,
             );
             if let Err(error) = result {
                 if windows_canvas::is_device_lost(error.code()) {
@@ -1789,7 +1787,7 @@ pub fn rail_chevron_alpha(hover: f32, roll_t: f32) -> f32 {
 pub const GLASS_OPACITY: f32 = 1.0;
 
 pub(crate) fn glass_alpha(opacity: f32) -> f32 {
-    (GLASS_OPACITY * opacity).clamp(0.1, 1.0)
+    (GLASS_OPACITY * opacity).clamp(0.0, 1.0)
 }
 
 const NOISE_BITMAP_KEY: &str = "backdrop:noise";

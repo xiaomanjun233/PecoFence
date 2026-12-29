@@ -89,6 +89,8 @@ pub(super) const FENCE_PROPS: &[&str] = &[
     "dock",
     "excludeFromQuickHide",
     "opacity",
+    "opacityPct",
+    "blur",
     "tint",
     "tintTitleOnly",
     "tabColor",
@@ -218,8 +220,10 @@ pub(super) enum FenceProp {
     /// 停靠到屏幕两侧.
     Dock(Option<HorizontalAnchor>),
     ExcludeFromQuickHide(bool),
-    /// None = the global default; otherwise a preset (`OPACITY_CLEAR` / `_SOLID` / `_NONE`).
+    /// None = the global default; otherwise a preset (`OPACITY_CLEAR` / `_SOLID` / `_NONE`) or slider value.
     Opacity(Option<f32>),
+    /// Custom Acrylic blur sigma in DIPs (0..=60; None = theme default).
+    Blur(Option<f32>),
     Tint(Option<[u8; 3]>),
     TintTitleOnly(bool),
     /// None = the tab's tint.
@@ -386,6 +390,26 @@ pub(super) fn parse_fence_prop(
                 _ => return Err(bad(ALLOWED)),
             })
         }
+        "opacityPct" => match value.as_f64() {
+            Some(pct) if (0.0..=100.0).contains(&pct) => {
+                let op = if pct >= 99.9 {
+                    None
+                } else {
+                    Some((pct as f32 / 100.0).clamp(0.0, 1.0))
+                };
+                FenceProp::Opacity(op)
+            }
+            _ => return Err(bad(&["0 to 100"])),
+        },
+        "blur" => match value {
+            serde_json::Value::Null => FenceProp::Blur(None),
+            _ => match value.as_f64() {
+                Some(b) if (0.0..=60.0).contains(&b) => {
+                    FenceProp::Blur(Some((b as f32).round().clamp(0.0, 60.0)))
+                }
+                _ => return Err(bad(&["0 to 60", "null"])),
+            },
+        },
         "tint" | "tabColor" => {
             const ALLOWED: &[&str] = &["#RRGGBB", "null"];
             let rgb = match value {
@@ -806,10 +830,18 @@ impl App {
         self.schedule_save();
     }
 
-    /// `None` = default opacity; otherwise one of the presets (or any imported value).
+    /// `None` = default opacity; otherwise one of the presets (or any slider/imported value).
     pub(super) fn set_fence_opacity(&mut self, fence: FenceId, opacity: Option<f32>) {
         let host = self.state.host_of(fence);
         self.state.set_appearance(host, None, opacity);
+        self.apply_fence_appearance(host);
+        self.schedule_save();
+    }
+
+    /// Custom Acrylic blur sigma in DIPs (0..=60; `None` = theme default).
+    pub(super) fn set_fence_blur(&mut self, fence: FenceId, blur: Option<f32>) {
+        let host = self.state.host_of(fence);
+        self.state.set_blur(host, blur);
         self.apply_fence_appearance(host);
         self.schedule_save();
     }
@@ -1020,13 +1052,21 @@ impl App {
         let h = self.state.fence(host_id).unwrap_or(f);
         let (tint, _, _) = self.style_of(host_id);
         let (_, title_rgb, title_size) = self.style_of(f.id);
-        let opacity = h.appearance.as_ref().and_then(|a| a.opacity);
-        let opacity = match opacity {
+        let opacity_raw = h.appearance.as_ref().and_then(|a| a.opacity);
+        let opacity = match opacity_raw {
             None => "default",
             Some(o) if o <= 0.0 => "transparent",
             Some(o) if o < 1.0 => "clear",
             Some(_) => "solid",
         };
+        let opacity_pct = (opacity_raw.unwrap_or(1.0) * 100.0)
+            .round()
+            .clamp(0.0, 100.0) as u32;
+        let blur = h
+            .appearance
+            .as_ref()
+            .and_then(|a| a.blur)
+            .map(|b| b.round().clamp(0.0, 60.0) as u32);
         let title_color = match title_rgb {
             None => "theme".to_string(),
             Some(rgb) if tint == Some(rgb) => "tint".to_string(),
@@ -1096,6 +1136,8 @@ impl App {
             "dock": h.dock.map_or(serde_json::json!("none"), |d| serde_json::json!(d)),
             "excludeFromQuickHide": h.exclude_from_quick_hide,
             "opacity": opacity,
+            "opacityPct": opacity_pct,
+            "blur": blur,
             "tint": tint.map(hex),
             "tintTitleOnly": h.appearance.as_ref().is_some_and(|a| a.tint_title_only),
             "tabColor": f.appearance.as_ref().and_then(|a| a.tab_rgb).map(hex),
@@ -1180,6 +1222,8 @@ impl App {
             "excludeFromQuickHide",
             "expandUpward",
             "opacity",
+            "opacityPct",
+            "blur",
             "transparentOnHover",
             "tint",
             "tintTitleOnly",
@@ -1407,6 +1451,7 @@ impl App {
             FenceProp::Dock(side) => self.set_fence_dock(fence, side),
             FenceProp::ExcludeFromQuickHide(on) => self.set_fence_quick_hide_excluded(fence, on),
             FenceProp::Opacity(op) => self.set_fence_opacity(fence, op),
+            FenceProp::Blur(blur) => self.set_fence_blur(fence, blur),
             FenceProp::Tint(tint) => self.set_fence_tint(fence, tint),
             FenceProp::TintTitleOnly(on) => self.set_fence_tint_title_only(fence, on),
             FenceProp::TabColor(rgb) => self.set_fence_tab_color(fence, rgb),

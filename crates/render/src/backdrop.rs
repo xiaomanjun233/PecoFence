@@ -633,6 +633,16 @@ impl MicaTint {
     pub const LIGHT: Self = Self::MICA_LIGHT;
 }
 
+/// Scales the Acrylic veil (`luminosity_opacity` and tint `alpha`) for per-fence opacity values
+/// in `0..=1`, keeping the wallpaper fully blurred with no sharp ghosting behind the tint.
+/// Values above 1 keep the full recipe (`draw_plate` layers `opacity_veil` on top).
+pub fn scale_acrylic_tint(mut tint: MicaTint, opacity: f32) -> MicaTint {
+    let k = opacity.clamp(0.0, 1.0);
+    tint.luminosity_opacity *= k;
+    tint.color.a *= k;
+    tint
+}
+
 /// The ready-to-sample backdrop for one monitor.
 #[derive(Clone, Debug)]
 pub struct MonitorBackdrop {

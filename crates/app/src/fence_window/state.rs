@@ -843,6 +843,8 @@ pub struct FenceViewState {
     pub(super) backdrop_override: Option<BackdropMode>,
     /// Per-fence opacity multiplier for the glass layer (1.0 = default).
     pub(super) opacity: f32,
+    /// Per-fence custom Acrylic blur sigma in DIPs (None = theme default, 30 DIPs).
+    pub(super) blur_override: Option<f32>,
     /// The view the fence asks for (`set_grid`): `layout` is the icon view while 像桌面一样
     /// 排列 is on and this again when it goes off.
     pub(super) wanted_layout: ViewLayout,
@@ -1064,7 +1066,10 @@ impl FenceViewState {
         let (x, y, w, h) = self.backdrop_area();
         let mut sample = self.live_glass()?.sample_under([x, y, w, h])?;
         if !self.theme.liquid_glass {
-            let tint = self.theme.acrylic_tint();
+            let tint = pecofence_render::backdrop::scale_acrylic_tint(
+                self.theme.acrylic_tint(),
+                self.material_opacity(),
+            );
             sample.tint(tint.color, tint.luminosity_opacity, 0.0, tint.chroma);
         }
         Some(sample)

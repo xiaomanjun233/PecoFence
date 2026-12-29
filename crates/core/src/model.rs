@@ -1481,8 +1481,12 @@ pub struct AppearanceOverride {
     /// Colour wash over the glass (Fences per-fence colour).
     pub tint_rgb: Option<[u8; 3]>,
     /// Glass opacity multiplier (None = 1): 0.55 更透明, 1.6 更厚实, 0 全透明 — no plate at all
-    /// until the pointer is over the fence.
+    /// until the pointer is over the fence. Any value in 0..=1 can also be set via slider.
     pub opacity: Option<f32>,
+    /// Custom Acrylic blur sigma in DIPs (0..=60; None = theme default, 30 DIPs).
+    /// Applied in real time on the GPU live-wallpaper Acrylic path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur: Option<f32>,
     pub backdrop: Option<Backdrop>,
     /// Title text colour (None = theme text colour).
     #[serde(default)]

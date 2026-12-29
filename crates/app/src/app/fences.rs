@@ -408,12 +408,19 @@ impl App {
                 self.place_from_state(&f);
             }
         }
-        let (bd, op) = f
+        let (bd, op, blur) = f
             .appearance
             .as_ref()
-            .map(|a| (a.backdrop.map(backdrop_mode_for), a.opacity.unwrap_or(1.0)))
-            .unwrap_or((None, 1.0));
+            .map(|a| {
+                (
+                    a.backdrop.map(backdrop_mode_for),
+                    a.opacity.unwrap_or(1.0),
+                    a.blur,
+                )
+            })
+            .unwrap_or((None, 1.0, None));
         w.set_appearance(bd, op);
+        w.set_blur(blur);
         w.set_title_on_hover(f.appearance.as_ref().and_then(|a| a.title_on_hover));
         w.set_title_hidden(f.appearance.as_ref().is_some_and(|a| a.title_hidden));
         w.set_transparent_on_hover(

@@ -623,9 +623,14 @@ impl FenceViewState {
                 // Fluent: the see-through plate is as bright as the wallpaper behind it,
                 // whatever the colour mode, so the ink is picked from the plate as drawn.
                 let opacity = self.material_opacity();
+                let plate_opacity = if self.live_frame().is_some() {
+                    opacity.max(1.0)
+                } else {
+                    opacity
+                };
                 let tint = self.plate_tint();
                 let previous = self.glass_dark_text.get();
-                let mut foreground = look.over_acrylic(image, opacity, tint, previous);
+                let mut foreground = look.over_acrylic(image, plate_opacity, tint, previous);
                 let dark_text = foreground.text_primary.r < 0.5;
                 // In a Peek the fence floats over other windows, not over the wallpaper the
                 // text was picked for. Light text needs a dark plate and the windows behind may
@@ -637,7 +642,7 @@ impl FenceViewState {
                 if previous != Some(dark_text) {
                     tracing::debug!(
                         fence = %self.title,
-                        brightness = self.theme.plate_brightness(image, opacity, tint),
+                        brightness = self.theme.plate_brightness(image, plate_opacity, tint),
                         opacity,
                         ?previous,
                         dark_text,
@@ -1317,12 +1322,15 @@ impl FenceViewState {
             (r.left, r.top, r.right - r.left, r.bottom - r.top)
         });
         let scale = self.scale();
+        let blur_dip = self
+            .blur_override
+            .unwrap_or_else(|| self.theme.acrylic_tint().blur_sigma_dip);
         let live_acrylic = (self.backdrop_mode() == BackdropMode::Acrylic
             && !self.theme.liquid_glass
             && !self.gpu_glass.borrow().failed())
         .then(|| live_frames.under((x, y, w, h)))
         .flatten()
-        .map(|f| f.acrylic(scale, self.theme.acrylic_tint().blur_sigma_dip));
+        .map(|f| f.acrylic(scale, blur_dip));
         let mode = self.backdrop_mode();
         let backdrop = if mode == BackdropMode::Acrylic
             && self.theme.liquid_glass

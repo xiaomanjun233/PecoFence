@@ -286,10 +286,13 @@ impl FenceViewState {
             .find(|b| b.holds(mid.0, mid.1))
             .or(wallpaper.first())
             .map(|b| b.crop_screen_rect(at.left, at.top, w, h));
+        let blur_dip = self
+            .blur_override
+            .unwrap_or_else(|| self.theme.acrylic_tint().blur_sigma_dip);
         let live_acrylic = (!self.theme.liquid_glass && !s.glass.borrow().failed())
             .then(|| live_frames.under((at.left, at.top, w, h)))
             .flatten()
-            .map(|f| f.acrylic(scale, self.theme.acrylic_tint().blur_sigma_dip));
+            .map(|f| f.acrylic(scale, blur_dip));
         if live_acrylic.is_none() && !self.theme.liquid_glass {
             s.glass.borrow_mut().clear_live();
         }

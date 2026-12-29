@@ -1039,8 +1039,14 @@
       <div class="card"><div class="l"><span class="ic">&#xE721;</span><div><div class="t">标题前显示放大镜</div><div class="s">一眼看出这个栅栏会自己更新</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="portalTitleIcon"></div></div>
       </div>
       <h3>外观</h3>
-      <div class="card"><div class="l"><span class="ic">&#xE744;</span><div><div class="t">不透明度</div><div class="s">全透明：平时不显示玻璃，鼠标悬停时显示；收起后只留标题，鼠标移上去才显示玻璃。更透明：底色更淡。更厚实：多一层底色</div></div></div>
-        <select id="fenceOpacity" data-fence="opacity"><option value="transparent">全透明</option><option value="clear">更透明</option><option value="default">默认</option><option value="solid">更厚实</option></select></div>
+      <div class="group">
+        <div class="card"><div class="l"><span class="ic">&#xE744;</span><div><div class="t">不透明度</div><div class="s">全透明：平时不显示玻璃，鼠标悬停时显示；收起后只留标题，鼠标移上去才显示玻璃。更透明：底色更淡。更厚实：多一层底色</div></div></div>
+          <select id="fenceOpacity" data-fence="opacity"><option value="transparent">全透明</option><option value="clear">更透明</option><option value="default">默认</option><option value="solid">更厚实</option></select></div>
+        <div class="card child" id="fenceOpacitySliderCard"><div class="l"><div><div class="t">玻璃浓度</div><div class="s keep" id="fenceOpacityNow"></div></div></div>
+          <div class="slider"><input type="range" id="fenceOpacitySlider" data-fence="opacityPct"></div></div>
+        <div class="card child" id="fenceBlurCard"><div class="l"><div><div class="t">模糊度</div><div class="s keep" id="fenceBlurNow"></div></div></div>
+          <div class="slider"><input type="range" id="fenceBlur" data-fence="blur"></div></div>
+      </div>
       <div class="card" id="fenceTransparentOnHover" hidden><div class="l"><span class="ic">&#xE962;</span><div><div class="t">鼠标移入时保持透明</div><div class="s">鼠标移到栅栏上时，玻璃和隐藏着的标题栏都不出现。按住标题栏原来的位置仍可拖动栅栏，拖动边缘仍可调整大小</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="transparentOnHover"></div></div>
       <div class="card"><div class="l"><span class="ic">&#xE790;</span><div><div class="t">色调</div><div class="s">给玻璃染上一层颜色，标签页的色条随之变化</div></div></div>
         <div class="swatches" id="fenceTintSwatches" role="radiogroup"></div>
@@ -1296,7 +1302,7 @@
   // gesture, nor for half a second after one when the host repeats a value the gesture sent.
   // set(value, true) switches subject (another fence) and drops a gesture. A gesture that already
   // sent values first gets its onChange, which still belongs to the old subject.
-  function slider(input, { min, max, step = 1, ticks = [], snap = 0, liveMs = 0, value = String, name = () => '', tick = name }) {
+  function slider(input, { min, max, step = 1, ticks = [], snap = 0, liveMs = 0, value = String, name = () => '', tick = name, format = v => tf("{0} px", value(v)) }) {
     const track = document.createElement('div'), marks = document.createElement('div'), bubble = document.createElement('span');
     track.className = 'slider-track'; marks.className = 'slider-ticks'; bubble.className = 'slider-bubble';
     bubble.setAttribute('aria-hidden', 'true');
@@ -1339,11 +1345,11 @@
       input.value = v;
       input.style.setProperty('--fill', at(v));
       bubble.style.left = at(v);
-      const px = tf("{0} px", value(v)), preset = name(v);
+      const px = format(v), preset = name(v);
       const b = document.createElement('b'), small = document.createElement('small');
       b.textContent = px; small.textContent = preset;
       bubble.replaceChildren(b, ...(preset ? [small] : []));
-      input.setAttribute('aria-valuetext', preset ? tf("{0} · {1} px", preset, value(v)) : px);
+      input.setAttribute('aria-valuetext', preset ? `${preset} · ${px}` : px);
       ticks.forEach((tv, i) => marks.children[i].classList.toggle('on', tv === v));
       // The bold current label is wider.
       fit();
@@ -1437,9 +1443,30 @@
   const cornerSize = slider(document.getElementById('cornerSize'), {
     min: 0, max: 28, step: 2, ticks: [0, 4, 8, 16, 28], liveMs: 100, name: v => cornerNames()[v], tick: String,
   });
+  const fenceOpacitySlider = slider(document.getElementById('fenceOpacitySlider'), {
+    min: 0, max: 100, step: 1, ticks: [0, 55, 100], liveMs: 33,
+    value: v => v + '%',
+    format: v => v + '%',
+    tick: v => v + '%',
+  });
+  const fenceBlur = slider(document.getElementById('fenceBlur'), {
+    min: 0, max: 60, step: 1, ticks: [0, 15, 30, 60], liveMs: 33,
+    value: String,
+    format: v => v + ' px',
+    tick: String,
+  });
   // 「自定义」 was picked in this window: it stays while the slider passes the size of a named one.
   let ownCorners = false;
-  const fenceSliders = new Map([fenceIconSize, fenceSpacing].map(s => [s.input, s]));
+  const fenceSliders = new Map([fenceIconSize, fenceSpacing, fenceOpacitySlider, fenceBlur].map(s => [s.input, s]));
+  const sliderReadout = (prop, v) => {
+    if (prop === 'opacityPct') {
+      const el = document.getElementById('fenceOpacityNow');
+      if (el) el.textContent = typeof v === 'number' ? (v === 0 ? '0%（全透明）' : v + '%') : v;
+    } else if (prop === 'blur') {
+      const el = document.getElementById('fenceBlurNow');
+      if (el) el.textContent = typeof v === 'number' ? v + ' px' : v;
+    }
+  };
   // Preview icon edge (px) for an icon size: the four menu sizes map to 21 / 26 / 31 / 36, and
   // other sizes interpolate between their neighbours.
   const PREVIEW_ICON = [[24, 18], [32, 21], [48, 26], [64, 31], [96, 36], [128, 40]];
@@ -3284,7 +3311,8 @@
       const prop = el.dataset.fence;
       // While several fences are edited, a row they share is drawn after this loop.
       if (batch && batchFenceTargets(scope, prop).length) return;
-      const cur = prop === 'portalNavigate' ? !!(f.portal && f.portal.navigate) : prop === 'portalTitleIcon' ? !!((f.portal || f.smart || {}).titleIcon) : f[prop];
+      const rawCur = prop === 'portalNavigate' ? !!(f.portal && f.portal.navigate) : prop === 'portalTitleIcon' ? !!((f.portal || f.smart || {}).titleIcon) : f[prop];
+      const cur = prop === 'blur' ? (rawCur ?? 30) : prop === 'opacityPct' ? (rawCur ?? 100) : rawCur;
       if (el.classList.contains('toggle')) {
         el.classList.remove('mixed'); el.setAttribute('role', 'switch');
         el.classList.toggle('on', !!cur); el.setAttribute('aria-checked', String(!!cur));
@@ -3301,8 +3329,9 @@
         const s = fenceSliders.get(el);
         s.set(cur, s.fence !== f.id);
         s.fence = f.id;
-        s.onInput = v => setFence(f.id, prop, v, true);
-        s.onChange = v => setFence(f.id, prop, v);
+        sliderReadout(prop, s.value);
+        s.onInput = v => { sliderReadout(prop, v); setFence(f.id, prop, v, true); };
+        s.onChange = v => { sliderReadout(prop, v); setFence(f.id, prop, v); };
       } else if (el.tagName === 'INPUT') {
         if (document.activeElement !== el) el.value = cur;
         el.onchange = () => { const v = el.value.trim(); if (v && v !== f.title) setFence(f.id, prop, v); else el.value = f.title; };
@@ -3354,7 +3383,7 @@
   // each fence had. The tint comes before the title colour, which can follow it. 「桌面」 while
   // arranged like the desktop has no plate, title or view of its own and is left out; tool
   // fences take the looks only.
-  const LOOKS_PROPS = ['opacity', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleColor', 'titleSize', 'titleOnHover'];
+  const LOOKS_PROPS = ['opacity', 'opacityPct', 'blur', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleColor', 'titleSize', 'titleOnHover'];
   const LAYOUT_PROPS = ['layout', 'sort', 'sortOrder', 'foldersFirst', 'iconSize', 'spacingPx', 'labelLines', 'iconAlign'];
   const applyTargets = (src, props) => (state.fences || []).filter(x => x.id !== src.id
     && !(x.kind === 'inbox' && x.desktopLayout && !x.tabbed) && !(props === LAYOUT_PROPS && x.tool));
@@ -3383,7 +3412,7 @@
   // so a fence that was left out stays left out.
   const BATCH_ICONS = [...LAYOUT_PROPS, 'blendIcons'];
   const BATCH_PROPS = [...BATCH_LOOKS, ...BATCH_ICONS, ...BATCH_BEHAVIOUR];
-  const WINDOW_FENCE_PROPS = new Set(['opacity', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleOnHover', 'locked', 'excludeFromQuickHide', 'expandUpward']);
+  const WINDOW_FENCE_PROPS = new Set(['opacity', 'opacityPct', 'blur', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleOnHover', 'locked', 'excludeFromQuickHide', 'expandUpward']);
   const desktopIconsFence = f => !!f.desktopLayout && !f.tabbed;
   const iconsShown = f => !(f.layout === 'list' || f.layout === 'details') || (!!f.desktopLayout && !f.tabbed);
   // Whether a fence of this kind has the property at all: 「桌面」 arranged like the desktop has
@@ -3451,11 +3480,13 @@
         // changed: a state that arrives during a drag leaves the drag alone. No live ticks: the
         // fences get the value once, at the release.
         const slider = fenceSliders.get(el), key = 'several ' + targets.map(f => f.id).join(' ');
-        slider.set(value, slider.fence !== key);
+        const display = prop === 'blur' ? (value ?? 30) : prop === 'opacityPct' ? (value ?? 100) : value;
+        slider.set(display, slider.fence !== key);
+        sliderReadout(prop, mixed ? t("不同设置") : slider.value);
         if (mixed) el.setAttribute('aria-valuetext', t("不同设置"));
         slider.fence = key;
         slider.onInput = null;
-        slider.onChange = apply;
+        slider.onChange = v => { sliderReadout(prop, v); apply(v); };
       }
       // Under the row's name: 不同设置 where the control cannot say it itself, and how many of
       // the edited fences the row is about when it is not all of them (「桌面」 arranged like the
