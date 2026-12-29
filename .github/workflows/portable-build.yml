@@ -1,0 +1,32 @@
+name: Portable Build
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and pack portable ZIP
+        shell: pwsh
+        env:
+          PACKAGE_REPOSITORY: ${{ github.repository }}
+        run: ./scripts/make-windows.ps1 -Format Portable -TargetDir target -Repository $env:PACKAGE_REPOSITORY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pecofence-portable-x64
+          if-no-files-found: error
+          path: |
+            dist/pecofence-v*-x64-portable.zip
+            dist/pecofence-v*-x64-portable.zip.sha256

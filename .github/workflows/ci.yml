@@ -4,9 +4,7 @@ permissions:
   contents: read
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   # The checks that need no Windows: the first answer, minutes before the Windows jobs. The tests

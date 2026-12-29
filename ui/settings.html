@@ -1478,8 +1478,8 @@
       : forced === 'env' ? t("设置了环境变量 PECOFENCE_CLASSIC_MENUS，菜单都是紧凑样式")
       : t("右键菜单和托盘菜单的样式。“紧凑”是 Windows 的经典样子；“Windows 11”的行更高，高亮带圆角，图标菜单里的剪切、复制、重命名和删除是一排按钮");
     // 实时帧率 has a say only while 动态壁纸实时渲染 is on.
-    document.getElementById('liveRealtimeCard').hidden = !glass;
-    document.getElementById('liveFpsCard').hidden = !glass || !(settings.liveWallpaper && settings.liveWallpaper.realtime);
+    document.getElementById('liveRealtimeCard').hidden = false;
+    document.getElementById('liveFpsCard').hidden = !(settings.liveWallpaper && settings.liveWallpaper.realtime);
     note.hidden = !live;
     note.textContent = !live ? '' : (live.readable
       ? live.realtime

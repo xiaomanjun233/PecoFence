@@ -357,9 +357,9 @@ impl Image {
             }
             // (1b) chroma: scale the colour offsets around the (pinned) luminance.
             if (chroma - 1.0).abs() > f32::EPSILON {
-                r = l + (r - l) * chroma;
-                g = l + (g - l) * chroma;
-                b = l + (b - l) * chroma;
+                r = (l + (r - l) * chroma).clamp(0.0, 255.0);
+                g = (l + (g - l) * chroma).clamp(0.0, 255.0);
+                b = (l + (b - l) * chroma).clamp(0.0, 255.0);
             }
             // (2) colour tint
             b = b * (1.0 - a) + tb * a;
@@ -601,22 +601,22 @@ impl MicaTint {
         noise: 0.0,
         chroma: 1.0,
     };
-    /// Acrylic dark: frosted glass — strong blur, wallpaper colours and brightness stay visible.
+    /// Acrylic dark: WinUI 3 default Desktop Acrylic (`AcrylicBackgroundFillColorDefault`).
+    /// Tint #2C2C2C @ 0.15, Luminosity 0.96, saturation boost 1.25, blur 30 DIPs.
     pub const ACRYLIC_DARK: Self = Self {
         color: ColorF::new(
             0x2C as f32 / 255.0,
             0x2C as f32 / 255.0,
             0x2C as f32 / 255.0,
-            0.06,
+            0.15,
         ),
-        // 2026-09-09: user asked for more see-through glass — less luminance pull towards the
-        // tint and more of the wallpaper's own colour (was 0.70 / 0.75; 0.40 was still too much).
-        luminosity_opacity: 0.10,
+        luminosity_opacity: 0.96,
         blur_sigma_dip: 30.0,
         noise: 0.0,
-        chroma: 0.85,
+        chroma: 1.25,
     };
-    /// Acrylic light.
+    /// Acrylic light: WinUI 3 default Desktop Acrylic (`AcrylicBackgroundFillColorDefault`).
+    /// Tint #FCFCFC @ 0.0, Luminosity 0.85, saturation boost 1.25, blur 30 DIPs.
     pub const ACRYLIC_LIGHT: Self = Self {
         color: ColorF::new(
             0xFC as f32 / 255.0,
@@ -624,10 +624,10 @@ impl MicaTint {
             0xFC as f32 / 255.0,
             0.0,
         ),
-        luminosity_opacity: 0.20,
+        luminosity_opacity: 0.85,
         blur_sigma_dip: 30.0,
         noise: 0.0,
-        chroma: 0.92,
+        chroma: 1.25,
     };
     pub const DARK: Self = Self::MICA_DARK;
     pub const LIGHT: Self = Self::MICA_LIGHT;

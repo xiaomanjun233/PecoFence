@@ -1312,23 +1312,42 @@ impl FenceViewState {
         let wallpaper = self.backdrops.for_mode(self.backdrop_mode()).clone();
         // (A copy of the set's handle: the frame's sample is read while the chrome is drawn.)
         let live_frames = self.live_frames.clone();
-        let backdrop = match (self.backdrop_mode(), crop) {
-            (BackdropMode::Acrylic, _) if self.theme.liquid_glass && !wallpaper.is_empty() => {
-                let (x, y, w, h) = self.backdrop_rect.unwrap_or_else(|| {
-                    let r = window::window_rect(self.hwnd);
-                    (r.left, r.top, r.right - r.left, r.bottom - r.top)
-                });
-                let scale = self.scale();
-                Backdrop::GpuGlass {
-                    material: &self.gpu_glass,
-                    wallpaper: &wallpaper,
-                    rect: [x, y, w, h],
-                    scale,
-                    live: live_frames.under((x, y, w, h)).map(|f| f.glass(scale)),
-                }
+        let (x, y, w, h) = self.backdrop_rect.unwrap_or_else(|| {
+            let r = window::window_rect(self.hwnd);
+            (r.left, r.top, r.right - r.left, r.bottom - r.top)
+        });
+        let scale = self.scale();
+        let live_acrylic = (self.backdrop_mode() == BackdropMode::Acrylic
+            && !self.theme.liquid_glass
+            && !self.gpu_glass.borrow().failed())
+        .then(|| live_frames.under((x, y, w, h)))
+        .flatten()
+        .map(|f| f.acrylic(scale, self.theme.acrylic_tint().blur_sigma_dip));
+        let mode = self.backdrop_mode();
+        let backdrop = if mode == BackdropMode::Acrylic
+            && self.theme.liquid_glass
+            && !wallpaper.is_empty()
+        {
+            Backdrop::GpuGlass {
+                material: &self.gpu_glass,
+                wallpaper: &wallpaper,
+                rect: [x, y, w, h],
+                scale,
+                live: live_frames.under((x, y, w, h)).map(|f| f.glass(scale)),
             }
-            (BackdropMode::Acrylic, Some(crop)) => Backdrop::Glass(crop, self.scale()),
-            _ => Backdrop::Solid,
+        } else if let Some(live) = live_acrylic {
+            Backdrop::GpuAcrylic {
+                material: &self.gpu_glass,
+                rect: [x, y, w, h],
+                scale,
+                live,
+            }
+        } else if mode == BackdropMode::Acrylic
+            && let Some(crop) = crop
+        {
+            Backdrop::Glass(crop, scale)
+        } else {
+            Backdrop::Solid
         };
         let bitmaps = self.bitmaps.clone();
         // Rolled up, a clock or a plugin fence alone shows its time or caption for its name.

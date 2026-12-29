@@ -565,9 +565,170 @@ impl Effects {
     }
 }
 
+/// Direct2D built-in effect constants not listed in `tools/bindgen` (`d2d1effects.h` / `d2d1_1.h`).
+const CLSID_D2D1_BLEND: windows_core::GUID =
+    windows_core::GUID::from_u128(0x81c5_b77b_13f8_4cdd_ad20_c890_547a_c65d);
+const CLSID_D2D1_FLOOD: windows_core::GUID =
+    windows_core::GUID::from_u128(0x61c2_3c20_ae69_4d8e_94cf_5007_8df6_38f2);
+const D2D1_BLEND_PROP_MODE: i32 = 0;
+const D2D1_BLEND_MODE_LUMINOSITY: i32 = 23;
+const D2D1_FLOOD_PROP_COLOR: i32 = 0;
+const D2D1_PROPERTY_TYPE_VECTOR4: i32 = 8;
+
+/// WinUI 3 Desktop Acrylic over a live wallpaper texture:
+/// live frame -> border clamp -> Gaussian blur -> luminosity blend -> saturation boost -> tint -> alpha.
+struct AcrylicEffects {
+    live_transform: b::ID2D1Effect,
+    blur: b::ID2D1Effect,
+    position: b::ID2D1Effect,
+    flood_lum: b::ID2D1Effect,
+    saturate: b::ID2D1Effect,
+    flood_tint: b::ID2D1Effect,
+    output: b::ID2D1Effect,
+    blur_sigma: Option<u32>,
+    tint_bits: Option<[u32; 6]>,
+    opacity_bits: Option<u32>,
+}
+
+impl AcrylicEffects {
+    fn new(context: &b::ID2D1DeviceContext) -> Result<Self> {
+        let effect = |id| unsafe { context.CreateEffect(id) };
+        let live_transform = effect(&b::CLSID_D2D12DAffineTransform)?;
+        let border = effect(&b::CLSID_D2D1Border)?;
+        enumeration(
+            &border,
+            b::D2D1_BORDER_PROP_EDGE_MODE_X,
+            b::D2D1_BORDER_EDGE_MODE_CLAMP,
+        )?;
+        enumeration(
+            &border,
+            b::D2D1_BORDER_PROP_EDGE_MODE_Y,
+            b::D2D1_BORDER_EDGE_MODE_CLAMP,
+        )?;
+        let blur = effect(&b::CLSID_D2D1GaussianBlur)?;
+        enumeration(
+            &blur,
+            b::D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION,
+            b::D2D1_GAUSSIANBLUR_OPTIMIZATION_SPEED,
+        )?;
+        let position = effect(&b::CLSID_D2D12DAffineTransform)?;
+        let flood_lum = effect(&CLSID_D2D1_FLOOD)?;
+        let blend_lum = effect(&CLSID_D2D1_BLEND)?;
+        enumeration(&blend_lum, D2D1_BLEND_PROP_MODE, D2D1_BLEND_MODE_LUMINOSITY)?;
+        let saturate = effect(&b::CLSID_D2D1ColorMatrix)?;
+        property(
+            &saturate,
+            b::D2D1_COLORMATRIX_PROP_CLAMP_OUTPUT,
+            b::D2D1_PROPERTY_TYPE_BOOL,
+            &1u32,
+        )?;
+        let flood_tint = effect(&CLSID_D2D1_FLOOD)?;
+        let composite_tint = effect(&b::CLSID_D2D1Composite)?;
+        let output = effect(&b::CLSID_D2D1ColorMatrix)?;
+        unsafe {
+            border.SetInput(0, &live_transform.GetOutput()?, true);
+            blur.SetInput(0, &border.GetOutput()?, true);
+            position.SetInput(0, &blur.GetOutput()?, true);
+            blend_lum.SetInput(0, &position.GetOutput()?, true);
+            blend_lum.SetInput(1, &flood_lum.GetOutput()?, true);
+            saturate.SetInput(0, &blend_lum.GetOutput()?, true);
+            composite_tint.SetInputCount(2).ok()?;
+            composite_tint.SetInput(0, &saturate.GetOutput()?, true);
+            composite_tint.SetInput(1, &flood_tint.GetOutput()?, true);
+            output.SetInput(0, &composite_tint.GetOutput()?, true);
+        }
+        Ok(Self {
+            live_transform,
+            blur,
+            position,
+            flood_lum,
+            saturate,
+            flood_tint,
+            output,
+            blur_sigma: None,
+            tint_bits: None,
+            opacity_bits: None,
+        })
+    }
+
+    fn set_blur(&mut self, sigma: f32) -> Result<()> {
+        let sigma = sigma.max(0.0);
+        if self.blur_sigma != Some(sigma.to_bits()) {
+            scalar(
+                &self.blur,
+                b::D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION,
+                sigma,
+            )?;
+            self.blur_sigma = Some(sigma.to_bits());
+        }
+        Ok(())
+    }
+
+    fn set_tint(&mut self, tint: crate::backdrop::MicaTint) -> Result<()> {
+        let lo = tint.luminosity_opacity.clamp(0.0, 1.0);
+        let ta = tint.color.a.clamp(0.0, 1.0);
+        let chroma = tint.chroma.clamp(0.0, 1.5);
+        let key = [
+            tint.color.r.to_bits(),
+            tint.color.g.to_bits(),
+            tint.color.b.to_bits(),
+            ta.to_bits(),
+            lo.to_bits(),
+            chroma.to_bits(),
+        ];
+        if self.tint_bits != Some(key) {
+            // Direct2D Flood expects premultiplied RGBA (`D2D1_VECTOR_4F`).
+            let lum_color: [f32; 4] = [
+                tint.color.r * lo,
+                tint.color.g * lo,
+                tint.color.b * lo,
+                lo,
+            ];
+            let tint_color: [f32; 4] = [
+                tint.color.r * ta,
+                tint.color.g * ta,
+                tint.color.b * ta,
+                ta,
+            ];
+            property(
+                &self.flood_lum,
+                D2D1_FLOOD_PROP_COLOR,
+                D2D1_PROPERTY_TYPE_VECTOR4,
+                &lum_color,
+            )?;
+            property(
+                &self.flood_tint,
+                D2D1_FLOOD_PROP_COLOR,
+                D2D1_PROPERTY_TYPE_VECTOR4,
+                &tint_color,
+            )?;
+            color_matrix(&self.saturate, saturation_matrix(chroma))?;
+            self.tint_bits = Some(key);
+        }
+        Ok(())
+    }
+
+    fn set_opacity(&mut self, alpha: f32) -> Result<()> {
+        let alpha = alpha.clamp(0.0, 1.0);
+        if self.opacity_bits != Some(alpha.to_bits()) {
+            // `color_matrix` uses STRAIGHT alpha mode, so scale only the alpha channel and let
+            // Direct2D premultiply RGB once (scaling RGB too would apply `alpha^2`).
+            let mut values = [0.0f32; 20];
+            values[0] = 1.0;
+            values[5] = 1.0;
+            values[10] = 1.0;
+            values[15] = alpha;
+            color_matrix(&self.output, values)?;
+            self.opacity_bits = Some(alpha.to_bits());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub struct GpuGlass {
     effects: Option<Effects>,
+    acrylic: Option<AcrylicEffects>,
     /// Surface row (device px) the last `draw` placed the plate's lens at: a folded title row
     /// moves it down, and header lenses sample the refracted plate relative to it.
     origin_y: f32,
@@ -587,6 +748,113 @@ struct Control {
 impl GpuGlass {
     pub fn reset(&mut self) {
         *self = Self::default();
+    }
+
+    /// Releases any live wallpaper texture held by the Acrylic effect graph.
+    pub fn clear_live(&mut self) {
+        if let Some(acrylic) = &mut self.acrylic {
+            unsafe {
+                acrylic
+                    .live_transform
+                    .SetInput(0, None::<&b::ID2D1Image>, true);
+            }
+        }
+    }
+
+    /// Draws a live wallpaper frame through the WinUI 3 Desktop Acrylic GPU effect graph.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_acrylic(
+        &mut self,
+        session: &DrawingSession<'_>,
+        cache: &mut WallpaperCache,
+        rect: [i32; 4],
+        origin: Vector2,
+        tint: crate::backdrop::MicaTint,
+        live: &LiveGlass,
+        alpha: f32,
+    ) -> Result<()> {
+        if self.failed {
+            return Err(windows_core::Error::from_hresult(windows_core::HRESULT(
+                0x80004005u32 as i32,
+            )));
+        }
+        if alpha <= 0.0 {
+            return Ok(());
+        }
+        let saved = session.transform();
+        session.set_transform(&Matrix3x2::identity());
+        let result = self.draw_acrylic_inner(session, cache, rect, origin, tint, live, alpha);
+        session.set_transform(&saved);
+        if let Err(error) = &result {
+            let out_of_memory = [0x8007000Eu32, 0x8876017C].contains(&(error.code().0 as u32));
+            if out_of_memory {
+                tracing::debug!(%error, "GPU acrylic out of memory for this frame");
+            } else if !windows_canvas::is_device_lost(error.code()) {
+                tracing::warn!(%error, "GPU acrylic unavailable; falling back to static material");
+                self.failed = true;
+            }
+        }
+        result
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_acrylic_inner(
+        &mut self,
+        session: &DrawingSession<'_>,
+        cache: &mut WallpaperCache,
+        rect: [i32; 4],
+        origin: Vector2,
+        tint: crate::backdrop::MicaTint,
+        live: &LiveGlass,
+        alpha: f32,
+    ) -> Result<()> {
+        let context: b::ID2D1DeviceContext = session.raw().cast()?;
+        if self.acrylic.is_none() {
+            self.acrylic = Some(AcrylicEffects::new(&context)?);
+        }
+        let effects = self.acrylic.as_mut().unwrap();
+        let bitmap = cache.live_bitmap(&context, live.texture.texture)?;
+        let image: b::ID2D1Image = bitmap.cast()?;
+        unsafe {
+            effects.live_transform.SetInput(0, &image, true);
+        }
+        matrix(
+            &effects.live_transform,
+            [
+                1.0,
+                0.0,
+                0.0,
+                1.0,
+                live.texture.left as f32,
+                live.texture.top as f32,
+            ],
+        )?;
+        effects.set_blur(live.frost_sigma)?;
+        effects.set_tint(tint)?;
+        effects.set_opacity(alpha)?;
+        matrix(
+            &effects.position,
+            [1.0, 0.0, 0.0, 1.0, -rect[0] as f32, -rect[1] as f32],
+        )?;
+        let w = rect[2].max(1) as u32;
+        let h = rect[3].max(1) as u32;
+        let area = b::D2D_RECT_F {
+            left: 0.0,
+            top: 0.0,
+            right: w as f32,
+            bottom: h as f32,
+        };
+        unsafe {
+            context.DrawImage(
+                &effects.output.GetOutput()?,
+                Some(&origin),
+                Some(&area),
+                b::D2D1_INTERPOLATION_MODE_LINEAR,
+                b::D2D1_COMPOSITE_MODE_SOURCE_OVER,
+            );
+        }
+        self.stats.frames += 1;
+        Ok(())
     }
     pub fn stats(&self) -> Stats {
         Stats {

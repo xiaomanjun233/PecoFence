@@ -1062,7 +1062,12 @@ impl FenceViewState {
     /// None without a frame, and until its first rows have come.
     pub(super) fn live_crop(&self) -> Option<Image> {
         let (x, y, w, h) = self.backdrop_area();
-        self.live_glass()?.sample_under([x, y, w, h])
+        let mut sample = self.live_glass()?.sample_under([x, y, w, h])?;
+        if !self.theme.liquid_glass {
+            let tint = self.theme.acrylic_tint();
+            sample.tint(tint.color, tint.luminosity_opacity, 0.0, tint.chroma);
+        }
+        Some(sample)
     }
 
     pub(super) fn scale(&self) -> f32 {

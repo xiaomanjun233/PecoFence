@@ -491,9 +491,6 @@ impl App {
     /// either way, and for a player whose window is gone (its monitor keeps its backdrop for
     /// `LIVE_GONE_AFTER`: there is nobody to name).
     pub(super) fn live_wallpaper_note(&self) -> Option<LiveNote> {
-        if !self.ctx.theme.borrow().liquid_glass {
-            return None;
-        }
         let mut here = self.live.iter().filter(|l| l.missing.is_none());
         let live = (here.clone().find(|l| self.live_unreadable(l)))
             .or_else(|| here.find(|l| l.image.is_some() || self.live_streamable(l.hwnd)))?;
@@ -556,7 +553,9 @@ impl App {
             self.push_settings_state();
         }
         self.retire_live_wallpaper_card();
-        if let Some(note) = note.filter(|n| n.unreadable) {
+        if self.ctx.theme.borrow().liquid_glass
+            && let Some(note) = note.filter(|n| n.unreadable)
+        {
             self.offer_live_wallpaper_card(note);
         }
     }
@@ -961,7 +960,6 @@ impl App {
     /// would be copied and blurred by the processor), and the fences are not the solid look.
     fn live_realtime_wanted(&self) -> bool {
         self.state.config.settings.live_wallpaper.realtime
-            && self.ctx.theme.borrow().liquid_glass
             && !self.live.is_empty()
             // For the tests: a virtual machine draws in software, and the stream is the
             // only way to see there what Windows does with a session (its border).

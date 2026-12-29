@@ -215,6 +215,13 @@ pub enum Backdrop<'a> {
         /// A live wallpaper frame for this monitor: it replaces the still wallpaper.
         live: Option<crate::gpu_glass::LiveGlass<'a>>,
     },
+    /// GPU-resident live wallpaper rendered with the WinUI 3 Desktop Acrylic recipe.
+    GpuAcrylic {
+        material: &'a RefCell<crate::gpu_glass::GpuGlass>,
+        rect: [i32; 4],
+        scale: f32,
+        live: crate::gpu_glass::LiveGlass<'a>,
+    },
     /// DWM paints the material (system Acrylic); only a light tint layer is drawn here.
     SystemMaterial,
 }
@@ -1478,22 +1485,59 @@ fn draw_plate(
             session.draw_bitmap(&bitmap, &crop_rect(&crop), alpha * plate_a);
             let mut c = theme.glass_layer_fill;
             c.a *= opacity.min(1.0) * plate_a;
-            let layer = session.create_solid_brush(c)?;
-            session.fill_rect(&outer, &layer);
+            if c.a > 0.0 {
+                let layer = session.create_solid_brush(c)?;
+                session.fill_rect(&outer, &layer);
+            }
             // Acrylic grain: tile the noise texture at exactly one texel per device pixel.
             if !theme.liquid_glass {
-                let tile = crate::backdrop::noise_tile();
-                let noise = bitmaps.get_or_upload(session, NOISE_BITMAP_KEY, tile)?;
-                let step = crate::backdrop::NOISE_TILE_PX as f32 / scale.max(0.5);
-                let mut y = 0.0;
-                while y < height {
-                    let mut x = 0.0;
-                    while x < width {
-                        session.draw_bitmap(&noise, &Rect::from_xywh(x, y, step, step), plate_a);
-                        x += step;
-                    }
-                    y += step;
+                draw_noise(session, bitmaps, width, height, scale, plate_a)?;
+            }
+        }
+        Backdrop::GpuAcrylic {
+            material,
+            rect,
+            scale,
+            live,
+        } => {
+            let inset = (plate_top * scale).round() as i32;
+            let folded = ((height - outer.height()) * scale).round() as i32;
+            let out = ((shape.left - outer.left) * scale).round() as i32;
+            let wide = rect[2] + ((shape.width() - outer.width()) * scale).round() as i32;
+            let lens = [
+                rect[0] + out,
+                rect[1] + inset,
+                wide,
+                (rect[3] - folded).max(1),
+            ];
+            let alpha = if style.dock.is_some() {
+                1.0
+            } else {
+                glass_alpha(opacity)
+            };
+            let result = material.borrow_mut().draw_acrylic(
+                session,
+                &mut bitmaps.glass_wallpaper,
+                lens,
+                Vector2::new(out as f32, inset as f32),
+                theme.acrylic_tint(),
+                &live,
+                alpha * plate_a,
+            );
+            if let Err(error) = result {
+                if windows_canvas::is_device_lost(error.code()) {
+                    return Err(error);
                 }
+                let fill = session.create_solid_brush(with_alpha(theme.solid_fill, plate_a))?;
+                session.fill_rounded_rect(&RoundedRect::uniform(shape, radius), &fill);
+            } else {
+                let mut c = theme.glass_layer_fill;
+                c.a *= opacity.min(1.0) * plate_a;
+                if c.a > 0.0 {
+                    let layer = session.create_solid_brush(c)?;
+                    session.fill_rect(&outer, &layer);
+                }
+                draw_noise(session, bitmaps, width, height, scale, plate_a)?;
             }
         }
         Backdrop::SystemMaterial => {
@@ -1575,25 +1619,15 @@ fn draw_plate(
         session.fill_rounded_rect(&RoundedRect::uniform(inside, corner), &backing);
     }
 
-    // A quiet, directional reflection gives sampled materials depth without adding a
-    // header band. It is static at rest; existing title hover tweens gently lift the edge.
+    // WinUI 3 Acrylic surfaces are optically flat across the face; depth comes from the
+    // blurred luminosity/tint layer, grain, elevation shadow and subtle 1 px flyout stroke.
     let sampled_material = matches!(
         backdrop,
-        Backdrop::Glass(..) | Backdrop::MicaLike(..) | Backdrop::GpuGlass { .. }
+        Backdrop::Glass(..)
+            | Backdrop::MicaLike(..)
+            | Backdrop::GpuGlass { .. }
+            | Backdrop::GpuAcrylic { .. }
     );
-    if sampled_material && !theme.liquid_glass {
-        let sheen = bitmaps.linear_gradient(
-            session,
-            (0.0, plate_top),
-            (width, height.max(plate_top + 1.0)),
-            &[
-                GradientStop::new(0.0, with_alpha(theme.glass_rim_top, 0.16 * plate_a)),
-                GradientStop::new(0.48, ColorF::TRANSPARENT),
-                GradientStop::new(1.0, with_alpha(theme.glass_rim_bottom, 0.12 * plate_a)),
-            ],
-        )?;
-        session.fill_rounded_rect(&RoundedRect::uniform(shape, radius), &*sheen);
-    }
 
     // A single 1 px rim, lit from the upper left and snapped to device pixels at every DPI.
     let rim_rect = px.ring(shape, radius);
@@ -1749,18 +1783,39 @@ pub fn rail_chevron_alpha(hover: f32, roll_t: f32) -> f32 {
     hover.clamp(0.0, 1.0) * (1.0 - roll_t.clamp(0.0, 1.0))
 }
 
-/// `BitmapCache` key of the acrylic noise tile (one upload per device).
-/// How much of the fence plate is the (blurred, tinted) wallpaper crop and how much is the real
-/// desktop behind the window showing through. 1.0 = the old fully opaque plate; the default lets
-/// the desktop bleed through, which is what "transparency" means to a user. The per-fence
-/// opacity setting (外观 → 更透明 / 更厚实) scales it.
-pub const GLASS_OPACITY: f32 = 0.55;
+/// How much of the fence plate is the blurred, tinted Acrylic backdrop crop.
+/// Default 1.0 matches WinUI 3 Desktop Acrylic with no unblurred wallpaper ghosting through;
+/// per-fence opacity presets (e.g. 更透明 = 0.55) still scale it down.
+pub const GLASS_OPACITY: f32 = 1.0;
 
 pub(crate) fn glass_alpha(opacity: f32) -> f32 {
     (GLASS_OPACITY * opacity).clamp(0.1, 1.0)
 }
 
 const NOISE_BITMAP_KEY: &str = "backdrop:noise";
+
+fn draw_noise(
+    session: &DrawingSession<'_>,
+    bitmaps: &mut BitmapCache,
+    width: f32,
+    height: f32,
+    scale: f32,
+    plate_a: f32,
+) -> Result<()> {
+    let tile = crate::backdrop::noise_tile();
+    let noise = bitmaps.get_or_upload(session, NOISE_BITMAP_KEY, tile)?;
+    let step = crate::backdrop::NOISE_TILE_PX as f32 / scale.max(0.5);
+    let mut y = 0.0;
+    while y < height {
+        let mut x = 0.0;
+        while x < width {
+            session.draw_bitmap(&noise, &Rect::from_xywh(x, y, step, step), plate_a);
+            x += step;
+        }
+        y += step;
+    }
+    Ok(())
+}
 
 /// Extra selection-fill alpha of a hovered selected item (LISS_HOTSELECTED / WinUI
 /// SelectedPointerOver): dark accent 0x33 -> 0x40, light 0x29 -> 0x36.

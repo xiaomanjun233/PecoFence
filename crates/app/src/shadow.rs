@@ -384,17 +384,17 @@ pub struct ShadowStyle {
 }
 
 impl ShadowStyle {
-    /// A plate lying on the print, not hovering over it: short offset, tight blur.
+    /// WinUI 3 flyout-like soft ambient elevation shadow.
     pub const DARK: Self = Self {
-        sigma: 8.0,
-        offset_y: 4.0,
+        sigma: 12.0,
+        offset_y: 5.0,
         opacity: 0.30,
         radius: 8.0,
     };
     pub const LIGHT: Self = Self {
-        sigma: 8.0,
-        offset_y: 4.0,
-        opacity: 0.16,
+        sigma: 12.0,
+        offset_y: 5.0,
+        opacity: 0.14,
         radius: 8.0,
     };
 

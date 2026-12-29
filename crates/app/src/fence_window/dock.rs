@@ -286,8 +286,15 @@ impl FenceViewState {
             .find(|b| b.holds(mid.0, mid.1))
             .or(wallpaper.first())
             .map(|b| b.crop_screen_rect(at.left, at.top, w, h));
-        let backdrop = match &crop {
-            Some(_) if self.theme.liquid_glass => Backdrop::GpuGlass {
+        let live_acrylic = (!self.theme.liquid_glass && !s.glass.borrow().failed())
+            .then(|| live_frames.under((at.left, at.top, w, h)))
+            .flatten()
+            .map(|f| f.acrylic(scale, self.theme.acrylic_tint().blur_sigma_dip));
+        if live_acrylic.is_none() && !self.theme.liquid_glass {
+            s.glass.borrow_mut().clear_live();
+        }
+        let backdrop = if self.theme.liquid_glass && crop.is_some() {
+            Backdrop::GpuGlass {
                 material: &s.glass,
                 wallpaper: &wallpaper,
                 rect: [at.left, at.top, w, h],
@@ -295,20 +302,27 @@ impl FenceViewState {
                 live: live_frames
                     .under((at.left, at.top, w, h))
                     .map(|f| f.glass(scale)),
-            },
-            Some(image) => {
-                let (width, height) = (w as f32 / scale, h as f32 / scale);
-                Backdrop::Glass(
-                    BackdropCrop {
-                        image,
-                        key: &key,
-                        width,
-                        height,
-                    },
-                    scale,
-                )
             }
-            None => Backdrop::Solid,
+        } else if let Some(live) = live_acrylic {
+            Backdrop::GpuAcrylic {
+                material: &s.glass,
+                rect: [at.left, at.top, w, h],
+                scale,
+                live,
+            }
+        } else if let Some(image) = &crop {
+            let (width, height) = (w as f32 / scale, h as f32 / scale);
+            Backdrop::Glass(
+                BackdropCrop {
+                    image,
+                    key: &key,
+                    width,
+                    height,
+                },
+                scale,
+            )
+        } else {
+            Backdrop::Solid
         };
         let (chrome, opacity) = (self.chrome.clone(), self.material_opacity());
         let clear = self.is_clear();

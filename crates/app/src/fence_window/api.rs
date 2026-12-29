@@ -4148,6 +4148,9 @@ impl FenceWindow {
         self.with_view(|v| {
             v.live_frames = frames;
             let frame = v.live_frame().map(|f| f.serial);
+            if frame.is_none() {
+                v.gpu_glass.borrow_mut().clear_live();
+            }
             if frame.is_some() && !shown {
                 return;
             }
@@ -4158,7 +4161,9 @@ impl FenceWindow {
                 _ => true,
             };
             v.live_sample = sample;
-            if (frame == v.live_drawn && !resampled) || !v.theme.liquid_glass {
+            if (frame == v.live_drawn && !resampled)
+                || (!v.theme.liquid_glass && v.backdrop_mode() != BackdropMode::Acrylic)
+            {
                 return;
             }
             // The wallpaper moved, nobody used PecoFence: these draws leave the memory

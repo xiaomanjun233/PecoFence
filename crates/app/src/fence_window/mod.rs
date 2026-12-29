@@ -89,6 +89,19 @@ impl LiveFrame {
             sample: self.sample.as_deref(),
         }
     }
+
+    /// The frame for a WinUI 3 Acrylic plate at DPI scale `scale`.
+    pub(crate) fn acrylic(
+        &self,
+        scale: f32,
+        blur_sigma_dip: f32,
+    ) -> pecofence_render::LiveGlass<'_> {
+        pecofence_render::LiveGlass {
+            texture: self.texture,
+            frost_sigma: blur_sigma_dip * scale,
+            sample: self.sample.as_deref(),
+        }
+    }
 }
 
 /// The newest frame of the live wallpaper on `monitor`.
