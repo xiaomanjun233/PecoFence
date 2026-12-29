@@ -1096,7 +1096,7 @@ impl App {
                 "titleIcon": !f.hide_title_icon,
             })
         });
-        serde_json::json!({
+        let mut out = serde_json::json!({
             "id": f.id,
             "title": f.title,
             "kind": match f.kind {
@@ -1136,8 +1136,6 @@ impl App {
             "dock": h.dock.map_or(serde_json::json!("none"), |d| serde_json::json!(d)),
             "excludeFromQuickHide": h.exclude_from_quick_hide,
             "opacity": opacity,
-            "opacityPct": opacity_pct,
-            "blur": blur,
             "tint": tint.map(hex),
             "tintTitleOnly": h.appearance.as_ref().is_some_and(|a| a.tint_title_only),
             "tabColor": f.appearance.as_ref().and_then(|a| a.tab_rgb).map(hex),
@@ -1162,7 +1160,10 @@ impl App {
                 s["titleIcon"] = serde_json::Value::Bool(!f.hide_title_icon);
                 s
             }),
-        })
+        });
+        out["opacityPct"] = serde_json::json!(opacity_pct);
+        out["blur"] = serde_json::json!(blur);
+        out
     }
 
     /// `{"type":"setFence","id":…,"prop":…,"value":…}` from the page.
